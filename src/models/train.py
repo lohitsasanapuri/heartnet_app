@@ -6,6 +6,7 @@ from tensorflow.keras.callbacks import ModelCheckpoint, EarlyStopping, ReduceLRO
 import matplotlib.pyplot as plt
 import seaborn as sns
 from sklearn.metrics import classification_report, confusion_matrix, roc_curve, auc
+from sklearn.utils.class_weight import compute_class_weight
 
 from src.models.architectures import get_all_models
 
@@ -144,12 +145,20 @@ def train(args):
         X_v = X_val[:20] if args.debug else X_val
         y_v = y_val[:20] if args.debug else y_val
         
+        # Calculate Class Weights
+        # Use full training set labels to compute weights (better representation)
+        classes = np.unique(y_train)
+        weights = compute_class_weight(class_weight='balanced', classes=classes, y=y_train)
+        class_weights = dict(zip(classes, weights))
+        print(f"Class Weights: {class_weights}")
+
         history = model.fit(
             X_t, y_t,
             validation_data=(X_v, y_v),
             epochs=epochs,
             batch_size=args.batch_size,
             callbacks=callbacks,
+            class_weight=class_weights,
             verbose=1
         )
         
