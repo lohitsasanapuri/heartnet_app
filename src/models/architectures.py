@@ -96,22 +96,17 @@ def build_transfer_mobilenet(input_shape=(137, 310, 1)):
     inputs = Input(shape=input_shape)
     
     # 1. Convert 1-channel to 3-channel (MobileNet expects 3)
-    # Simple trick: Learnt convolution or repeating.
     # Using a 3-filter Conv2D with 'same' padding preserves dims (H, W, 3)
     x = Conv2D(3, (3, 3), padding='same')(inputs)
     
     # 2. Base Model (Pre-trained)
-    base_model = MobileNetV2(include_top=False, weights='imagenet', input_tensor=x)
-    
-    # Freeze base model layers (optional, but good for starting)
-    # base_model.trainable = False 
-    # Actually, for medical imaging, fine-tuning often helps given abundant data? 
-    # With small data, freeze. User data status unknown, let's allow fine-tuning of top layers or all.
-    # Defaulting to trainable=True for now as user wants high precision and has seemingly enough data for fine-tuning.
+    # Instantiate separately to avoid weight loading issues with custom input tensors
+    base_model = MobileNetV2(include_top=False, weights='imagenet', input_shape=(None, None, 3))
     base_model.trainable = True
     
+    x = base_model(x)
+    
     # 3. Head
-    x = base_model.output
     x = GlobalAveragePooling2D()(x)
     x = Dense(64, activation='relu')(x)
     x = Dropout(0.5)(x)
@@ -127,10 +122,11 @@ def build_transfer_efficientnet(input_shape=(137, 310, 1)):
     inputs = Input(shape=input_shape)
     x = Conv2D(3, (3, 3), padding='same')(inputs)
     
-    base_model = EfficientNetB0(include_top=False, weights='imagenet', input_tensor=x)
+    base_model = EfficientNetB0(include_top=False, weights='imagenet', input_shape=(None, None, 3))
     base_model.trainable = True
     
-    x = base_model.output
+    x = base_model(x)
+    
     x = GlobalAveragePooling2D()(x)
     x = Dense(64, activation='relu')(x)
     x = Dropout(0.5)(x)
