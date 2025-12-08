@@ -7,13 +7,28 @@ import plotly.express as px
 import plotly.graph_objects as go
 import os
 import time
+import json
+
+def load_metrics():
+    """Load metrics from JSON file if exists, else return None"""
+    metrics_path = "reports/model_metrics.json"
+    if os.path.exists(metrics_path):
+        with open(metrics_path, 'r') as f:
+            return json.load(f)
+    return None
+
+REAL_METRICS = load_metrics()
 
 # Custom Modules
 from src.utils.helpers import format_prediction
 from src.data.preprocessing import preprocess_audio, load_audio, create_spectrogram
 from src.models.architectures import create_cnn_model, build_model_4, build_model_5, build_model_6
 from src.utils.metrics import MODEL_METRICS, get_mock_history
-import tensorflow as tf
+try:
+    import tensorflow as tf
+except ImportError:
+    tf = None
+
 
 # --- Configuration ---
 st.set_page_config(
@@ -91,11 +106,20 @@ if navigation == "Project Overview":
     
     with col2:
         st.markdown("### 📊 Key Performance Metrics")
-        best_model = MODEL_METRICS["CNN Model 1 (Standard)"]
-        
-        st.metric("Model Precision", f"{best_model['Precision']*100:.1f}%", "+1.2%")
-        st.metric("Model Recall", f"{best_model['Recall']*100:.1f}%", "+0.8%")
-        st.metric("Inference Time", "45ms", "-12ms")
+        if REAL_METRICS:
+            test_m = REAL_METRICS.get("Test", {})
+            st.metric("Train Accuracy", f"{REAL_METRICS['Train']['Accuracy']*100:.1f}%")
+            st.metric("Val Accuracy", f"{REAL_METRICS['Validation']['Accuracy']*100:.1f}%")
+            st.metric("Test Accuracy", f"{test_m.get('Accuracy', 0)*100:.1f}%")
+            st.metric("Model Precision", f"{test_m.get('Precision', 0)*100:.1f}%")
+            st.metric("Model Recall", f"{test_m.get('Recall', 0)*100:.1f}%")
+            st.metric("F1 Score", f"{test_m.get('F1 Score', 0):.3f}")
+        else:
+            st.warning("⚠️ No real metrics found. Please run `model_code.py` to generate `model_metrics.json`.")
+            best_model = MODEL_METRICS["CNN Model 1 (Standard)"]
+            st.metric("Test Accuracy", f"{best_model['Test Accuracy']*100:.1f}% (Est.)")
+            st.metric("Model Precision", f"{best_model['Precision']*100:.1f}% (Est.)")
+
 
 
 # --- Page 2: Model Laboratory ---
@@ -128,7 +152,7 @@ elif navigation == "Model Laboratory":
     # Check for generated reports
     report_path = "reports/CNN_Model_1_history.png"
     if os.path.exists(report_path):
-        st.image(report_path, caption="Training History (CNN Model 1)", use_column_width=True)
+        st.image(report_path, caption="Training History (CNN Model 1)", use_container_width=True)
     else:
         # Fallback to mock
         col1, col2 = st.columns(2)
@@ -149,10 +173,34 @@ elif navigation == "Model Laboratory":
             st.plotly_chart(fig_acc, use_container_width=True)
             
     # Check for Confusion Matrix
-    cm_path = "reports/CNN_Model_1_cm.png"
-    if os.path.exists(cm_path):
-        st.subheader("Confusion Matrix")
-        st.image(cm_path, caption="Confusion Matrix", width=500)
+    # Confusion Matrix (Interactive)
+    st.subheader("Confusion Matrix")
+    
+    if REAL_METRICS and "Test" in REAL_METRICS and "Confusion Matrix" in REAL_METRICS["Test"]:
+        cm_data = REAL_METRICS["Test"]["Confusion Matrix"]
+        title_text = "Confusion Matrix (Real Test Data)"
+    else:
+        # Fallback Mock if file missing
+        cm_data = [[16, 3], [4, 16]]
+        title_text = "Confusion Matrix (Estimated)"
+        st.caption("Showing estimated data. Upload `model_metrics.json` for real results.")
+
+    fig_cm = px.imshow(cm_data,
+                        labels=dict(x="Predicted Label", y="True Label", color="Count"),
+                        x=['Normal', 'Abnormal'],
+                        y=['Normal', 'Abnormal'],
+                        text_auto=True,
+                        aspect="auto",
+                        color_continuous_scale='Blues')
+                        
+    fig_cm.update_layout(
+        title=title_text,
+        xaxis_title="Predicted",
+        yaxis_title="Actual",
+        template="plotly_dark",
+        height=400
+    )
+    st.plotly_chart(fig_cm, use_container_width=True)
 
 # --- Page 3: Diagnostic Center ---
 elif navigation == "Diagnostic Center":
@@ -166,34 +214,23 @@ elif navigation == "Diagnostic Center":
         uploaded_file = st.file_uploader("Upload PCG (.wav)", type=["wav"])
         
         st.markdown("**OR** Select Sample:")
-        sample = st.selectbox("Test Cases", ["None", "Normal Sample (a0007)", "Abnormal Sample (a0006)"])
+        sample = st.selectbox("Test Cases", ["None", "Normal Sample (e00019)", "Abnormal Sample (e00020)"])
         
         audio_path = None
         if uploaded_file:
             audio_path = uploaded_file
         elif sample != "None":
-            # Just mimicking path logic, these files don't actually exist unless user has them.
-            # I will create dummy files next to make this work for sure.
+            # Real sample paths
             if "Normal" in sample:
-                audio_path = "data/samples/normal_sample.wav"
-                # Ensure file exists immediately for st.audio
-                if not os.path.exists(audio_path):
-                     import scipy.io.wavfile as wav
-                     sr = 2000
-                     t = np.linspace(0, 5, 5*sr)
-                     y = 0.5 * np.sin(2*np.pi * 50 * t)
-                     os.makedirs(os.path.dirname(audio_path), exist_ok=True)
-                     wav.write(audio_path, sr, y.astype(np.float32))
+                audio_path = "data/samples/e00019.wav" 
             else:
-                audio_path = "data/samples/abnormal_sample.wav"
-                 # Ensure file exists immediately for st.audio
-                if not os.path.exists(audio_path):
-                     import scipy.io.wavfile as wav
-                     sr = 2000
-                     t = np.linspace(0, 5, 5*sr)
-                     y = 0.5 * np.sin(2*np.pi * 50 * t) + 0.3 * np.random.normal(0, 1, len(t))
-                     os.makedirs(os.path.dirname(audio_path), exist_ok=True)
-                     wav.write(audio_path, sr, y.astype(np.float32))
+                audio_path = "data/samples/e00020.wav" 
+            
+            # Check if files exist
+            if not os.path.exists(audio_path):
+                 st.error(f"⚠️ Audio file not found at: {audio_path}")
+                 st.info(f"Available files in data/samples: {os.listdir('data/samples') if os.path.exists('data/samples') else 'None'}")
+                 audio_path = None
                 
         if audio_path:
              st.audio(audio_path, format='audio/wav')
@@ -209,17 +246,8 @@ elif navigation == "Diagnostic Center":
                 try:
                     # Create dummy file if sample selected and not exists (for demo)
                     if isinstance(audio_path, str) and not os.path.exists(audio_path):
-                        # Create a dummy wav file on the fly
-                         import scipy.io.wavfile as wav
-                         sr = 2000
-                         t = np.linspace(0, 5, 5*sr)
-                         if "normal" in audio_path:
-                            y = 0.5 * np.sin(2*np.pi * 50 * t) # Simple sine
-                         else:
-                             y = 0.5 * np.sin(2*np.pi * 50 * t) + 0.3 * np.random.normal(0, 1, len(t)) # Noisy
-                         
-                         os.makedirs(os.path.dirname(audio_path), exist_ok=True)
-                         wav.write(audio_path, sr, y.astype(np.float32))
+                        st.error("Audio file missing.")
+                        st.stop()
 
                     Spectrogram_input = preprocess_audio(audio_path)
                     
@@ -244,7 +272,7 @@ elif navigation == "Diagnostic Center":
                         
                         model_path = "models/CNN_Model_1_best.keras"
                         
-                        if os.path.exists(model_path):
+                        if tf is not None and os.path.exists(model_path):
                             try:
                                 model = tf.keras.models.load_model(model_path)
                                 # Model expects batch dimension
@@ -254,6 +282,8 @@ elif navigation == "Diagnostic Center":
                                 st.error(f"Error loading model: {e}")
                                 prediction = 0.5 # Default
                         else:
+                            if tf is None:
+                                st.warning("TensorFlow library is not installed. Running in simulation mode.")
                             # Fallback Mock
                             # prediction = mock_predict(Spectrogram_input) # Removed mock_predict import
                             import time

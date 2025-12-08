@@ -15,10 +15,12 @@ def load_data(data_dir):
         y_train = np.load(os.path.join(data_dir, 'y_train.npy'))
         X_val = np.load(os.path.join(data_dir, 'X_val.npy'))
         y_val = np.load(os.path.join(data_dir, 'y_val.npy'))
-        return X_train, y_train, X_val, y_val
+        X_test = np.load(os.path.join(data_dir, 'X_test.npy'))
+        y_test = np.load(os.path.join(data_dir, 'y_test.npy'))
+        return X_train, y_train, X_val, y_val, X_test, y_test
     except FileNotFoundError:
         print(f"Error: Processed data not found in {data_dir}. Run 'src/data/make_dataset.py' first.")
-        return None, None, None, None
+        return None, None, None, None, None, None
 
 def plot_history(history, model_name, output_dir):
     # Plot accuracy
@@ -86,7 +88,7 @@ def train(args):
         os.makedirs(args.reports_dir)
         
     # Load Data
-    X_train, y_train, X_val, y_val = load_data(args.data_dir)
+    X_train, y_train, X_val, y_val, X_test, y_test = load_data(args.data_dir)
     if X_train is None:
         return
 
@@ -98,6 +100,8 @@ def train(args):
     if len(input_shape) == 2:
         X_train = np.expand_dims(X_train, axis=-1)
         X_val = np.expand_dims(X_val, axis=-1)
+        if X_test is not None:
+             X_test = np.expand_dims(X_test, axis=-1)
         input_shape = X_train.shape[1:]
 
     all_models = get_all_models()
@@ -156,6 +160,71 @@ def train(args):
         evaluate_model(model, X_v, y_v, name, args.reports_dir)
         
         print(f"Completed training {name}.")
+
+        # --- FINAL EVALUATION & METRICS SAVING ---
+        print("\n--- Calculating Comprehensive Metrics ---")
+        
+        # Prepare data for final eval (full sets, not debug subsets ideally, but respecting debug flag for speed)
+        # In debug mode, we still evaluate on the 'test' slice of the debug subset
+        if args.debug:
+             X_eval_train = X_t
+             y_eval_train = y_t
+             X_eval_val = X_v
+             y_eval_val = y_v
+             # Mock test for debug
+             X_eval_test = X_test[:20] if X_test is not None else X_v 
+             y_eval_test = y_test[:20] if y_test is not None else y_v
+        else:
+             X_eval_train = X_train
+             y_eval_train = y_train
+             X_eval_val = X_val
+             y_eval_val = y_val
+             X_eval_test = X_test
+             y_eval_test = y_test
+
+        def get_metrics_dict(model, X, y):
+             loss, acc = model.evaluate(X, y, verbose=0)
+             y_pred_prob = model.predict(X, verbose=0)
+             y_pred = (y_pred_prob > 0.5).astype(int)
+             
+             # Calculate advanced metrics
+             report = classification_report(y, y_pred, output_dict=True, zero_division=0)
+             # Extract weighted avg or macro avg, or positive class (1)
+             # Usually user cares about '1' (Abnormal) or 'weighted avg'
+             # Let's take Weighted Avg for overall performance
+             precision = report['weighted avg']['precision']
+             recall = report['weighted avg']['recall']
+             f1 = report['weighted avg']['f1-score']
+             
+             cm = confusion_matrix(y, y_pred).tolist()
+             
+             return {
+                 "Accuracy": acc,
+                 "Loss": loss,
+                 "Precision": precision,
+                 "Recall": recall,
+                 "F1 Score": f1,
+                 "Confusion Matrix": cm
+             }
+
+        # Calculate metrics for all splits
+        metrics_data = {}
+        
+        print("Evaluating on Train set...")
+        metrics_data["Train"] = get_metrics_dict(model, X_eval_train, y_eval_train)
+        
+        print("Evaluating on Validation set...")
+        metrics_data["Validation"] = get_metrics_dict(model, X_eval_val, y_eval_val)
+        
+        print("Evaluating on Test set...")
+        metrics_data["Test"] = get_metrics_dict(model, X_eval_test, y_eval_test)
+        
+        # Save to JSON
+        import json
+        metrics_path = os.path.join(args.reports_dir, 'model_metrics.json')
+        with open(metrics_path, 'w') as f:
+            json.dump(metrics_data, f, indent=4)
+        print(f"Metrics saved to {metrics_path}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

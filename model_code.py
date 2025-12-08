@@ -1041,3 +1041,65 @@ plt.imshow(x_val[1110])  # x_val[1] is the second image in the validation set
 plt.show()
 y_val[1110]
 y_val[19]
+
+import json
+
+# --- Export Metrics Function for App Integration ---
+def export_metrics(model, x_test, y_test, x_train, y_train, x_val, y_val, output_path="model_metrics.json"):
+    print("Computing metrics for export...")
+    
+    # Helper to calculate metrics for a dataset
+    def get_metrics_dict(x, y):
+        # Predict
+        y_pred_prob = model.predict(x)
+        y_pred = np.where(y_pred_prob > 0.5, 1, 0).flatten()
+        y_true = y.flatten()
+        
+        # Calculate
+        acc = accuracy_score(y_true, y_pred)
+        prec = precision_score(y_true, y_pred, zero_division=0)
+        rec = recall_score(y_true, y_pred, zero_division=0)
+        f1 = f1_score(y_true, y_pred, zero_division=0)
+        cm = confusion_matrix(y_true, y_pred).tolist()
+        
+        return {
+            "Accuracy": float(acc),
+            "Precision": float(prec),
+            "Recall": float(rec),
+            "F1 Score": float(f1),
+            "Confusion Matrix": cm
+        }
+
+    # Gather all metrics
+    metrics = {
+        "Test": get_metrics_dict(x_test, y_test),
+        "Train": get_metrics_dict(x_train, y_train),
+        "Validation": get_metrics_dict(x_val, y_val)
+    }
+
+    # Save to JSON locally
+    with open(output_path, 'w') as f:
+        json.dump(metrics, f, indent=4)
+    print(f"Metrics exported successfully to {output_path}")
+    
+    # Try saving to Google Drive as well
+    try:
+        drive_path = "/content/drive/MyDrive/Intro to Deep Learning/Final Project/model_metrics.json"
+        # Ensure dir exists or just try save
+        with open(drive_path, 'w') as f:
+            json.dump(metrics, f, indent=4)
+        print(f"Metrics also saved to Google Drive: {drive_path}")
+    except Exception as e:
+        print(f"Could not save to Drive: {e}")
+
+# Automatically call this function if we are running in the script context
+# Check for 'test_model' (loaded model) or 'model_1' (trained model)
+if 'test_model' in locals():
+    print("Using loaded 'test_model' for metrics export.")
+    export_metrics(test_model, x_test, y_test, x_train, y_train, x_val, y_val)
+elif 'model_1' in locals():
+    print("Using trained 'model_1' for metrics export.")
+    export_metrics(model_1, x_test, y_test, x_train, y_train, x_val, y_val)
+else:
+    print("No model found in scope. Metrics export skipped.")
+
