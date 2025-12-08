@@ -2,6 +2,7 @@ import os
 import argparse
 import numpy as np
 import tensorflow as tf
+import gc
 from tensorflow.keras.callbacks import ModelCheckpoint, EarlyStopping, ReduceLROnPlateau
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -234,6 +235,12 @@ def train(args):
         with open(metrics_path, 'w') as f:
             json.dump(metrics_data, f, indent=4)
         print(f"Metrics saved to {metrics_path}")
+
+        # CLEANUP to avoid OOM
+        del model
+        tf.keras.backend.clear_session()
+        gc.collect()
+        print(f"Memory cleared after {name}.")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
